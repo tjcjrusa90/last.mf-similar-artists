@@ -1,0 +1,76 @@
+#include <iostream>
+#include <string>
+#include <vector>
+#include <sstream>
+#include <curl/curl.h>
+
+// Callback function to handle data retrieved by libcurl
+static size_t WriteCallback(void* contents, size_t size, size_t nmemb, void* userp) {
+    ((std::string*)userp)->append((char*)contents, size * nmemb);
+    return size * nmemb;
+}
+
+// Function to fetch recommendations from Last.fm
+std::vector<std::string> getSimilarArtists(const std::string& artist, const std::string& apiKey) {
+    CURL* curl;
+    CURLcode res;
+    std::string readBuffer;
+    std::vector<std::string> recommendations;
+
+    curl = curl_easy_init();
+    if (curl) {
+        // Construct the Last.fm API URL
+        std::string url = "http://audioscrobbler.com" + 
+                          curl_easy_escape(curl, artist.c_str(), 0) + 
+                          "&api_key=" + apiKey + "&format=json&limit=10";
+
+        curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+        curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, WriteCallback);
+        curl_easy_setopt(curl, CURLOPT_WRITEDATA, &readBuffer);
+        
+        // Perform the request
+        res = curl_easy_perform(curl);
+        curl_easy_cleanup(curl);
+
+        if (res == CURLE_OK) {
+            // Very basic JSON parsing by searching for names (Since we don't use heavy JSON libraries)
+            // Look for "name":"Artist Name" in the returned string
+            size_t pos = 0;
+            std::string searchKey = "\"name\":\"";
+            while ((pos = readBuffer.find(searchKey, pos)) != std::string::npos) {
+                pos += searchKey.length();
+                size_t endPos = readBuffer.find("\"", pos);
+                if (endPos != std::string::npos) {
+                    std::string artistName = readBuffer.substr(pos, endPos - pos);
+                    recommendations.push_back(artistName);
+                    if (recommendations.size() >= 10) break; // Limit to 10
+                }
+            }
+        }
+    }
+    return recommendations;
+}
+
+int main() {
+    std::string apiKey = "YOUR_LAST_FM_API_KEY"; // Replace with your Last.fm API key
+    std::string inputArtist;
+
+    std::cout << "Enter an artist name to get 10 similar artist recommendations: ";
+    std::getline(std::cin, inputArtist);
+
+    std::cout << "\nFetching recommendations for " << inputArtist << "...\n\n";
+    std::vector<std::string> recs = getSimilarArtists(inputArtist, apiKey);
+
+    if (recs.empty()) {
+        std::cout << "No recommendations found or failed to connect to Last.fm.\n";
+    } else {
+        std::cout << "Top 10 Recommendations for " << inputArtist << ":\n";
+        int count = 1;
+        for (const std::string& rec : recs) {
+            std::cout << count << ". " << rec << "\n";
+            count++;
+        }
+    }
+
+    return 0;
+}
